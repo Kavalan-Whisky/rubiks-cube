@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>魔術方塊 3D Rubik's Cube — 轉動、打亂與新手解法</title>
+<meta name="description" content="CSS 3D 渲染的 3×3 魔術方塊：完整 cubie 狀態模型、U D L R F B 轉動（按鈕／鍵盤／滑動）、隨機打亂、復原偵測、新手層先法教學與常用公式一鍵套用。">
+<style>
+:root{--bg:#0d1017;--panel:#161b28;--panel2:#1f2638;--text:#eef1fa;--muted:#9aa7c2;--accent:#f5b942;--accent2:#38bdf8;--good:#4ade80;--border:#2a3349;--radius:14px;--cubie:54px}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;line-height:1.55}
+.wrap{max-width:1020px;margin:0 auto;padding:16px 14px 28px}
+header h1{font-size:clamp(1.45rem,4.5vw,2.1rem);margin:.2em 0 .1em}
+header h1 .grad{background:linear-gradient(90deg,#f87171,#f5b942,#4ade80,#38bdf8);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:var(--muted);margin:.1em 0 14px;font-size:.95rem}
+.layout{display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:880px){.layout{grid-template-columns:minmax(0,1fr) 340px}}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px}
+.panel h2{font-size:1rem;margin:.1em 0 .7em;color:var(--accent)}
+.stage{display:flex;flex-direction:column;align-items:center}
+#scene{width:340px;height:340px;max-width:92vw;aspect-ratio:1/1;perspective:1100px;touch-action:none;cursor:grab;position:relative}
+#scene:active{cursor:grabbing}
+#cube{position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d}
+.cubie{position:absolute;left:calc(var(--cubie)/-2);top:calc(var(--cubie)/-2);width:var(--cubie);height:var(--cubie);transform-style:preserve-3d;transition:transform .18s ease}
+.face{position:absolute;inset:2px;border-radius:9px;border:2px solid #0a0c12;box-shadow:inset 0 0 0 2px rgba(255,255,255,.14);backface-visibility:hidden}
+@media(max-width:480px){:root{--cubie:44px}#scene{width:290px;height:290px}}
+.status{display:flex;flex-wrap:wrap;gap:6px 18px;justify-content:center;font-size:.98rem;margin:6px 0 2px;color:var(--muted)}
+.status b{color:var(--text);font-variant-numeric:tabular-nums}
+#solved-banner{font-weight:800;color:var(--good);min-height:1.6em;text-align:center;font-size:1.08rem}
+.hint{color:var(--muted);font-size:.86rem;text-align:center;margin:4px 0 0}
+.btnrow{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 2px;justify-content:center}
+button{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:999px;padding:10px 16px;font-size:.95rem;cursor:pointer;min-height:44px;font-family:inherit}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:#231a02;border-color:var(--accent);font-weight:700}
+.movegrid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.movegrid button{padding:11px 0;font-weight:800;font-size:1rem;border-radius:10px}
+.movegrid .prime{color:var(--accent2)} .movegrid .dbl{color:var(--accent)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.85rem;color:var(--muted);margin-top:10px}
+.legend i{display:inline-block;width:13px;height:13px;border-radius:3px;border:1px solid #0008;vertical-align:-2px;margin-right:4px}
+/* 展開圖 */
+#net{display:grid;grid-template-columns:repeat(4,auto);gap:5px;justify-content:center;margin-top:8px}
+.netface{display:grid;grid-template-columns:repeat(3,17px);gap:2px}
+.netface span{width:17px;height:17px;border-radius:3px;border:1px solid #0a0c12}
+.netlabel{font-size:.7rem;color:var(--muted);text-align:center}
+.step{border-top:1px solid var(--border);padding:10px 0}
+.step:first-of-type{border-top:none}
+.step h3{margin:.1em 0 .3em;font-size:.97rem}
+.step p{margin:.2em 0 .5em;font-size:.9rem;color:#cfd6ea}
+.alg{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+.alg code{background:#0a0e18;border:1px solid var(--border);padding:5px 10px;border-radius:8px;font-size:.92rem;color:var(--accent2)}
+.alg button{padding:7px 13px;min-height:38px;font-size:.88rem}
+.about{font-size:.93rem;color:#d5daec;margin-top:14px}
+.about h2{color:var(--accent2)}
+footer{color:var(--muted);font-size:.8rem;text-align:center;margin-top:20px;line-height:1.7}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>🧊 <span class="grad">魔術方塊 3D</span> Rubik's Cube</h1>
+<p class="sub">拖曳旋轉視角，按鈕／鍵盤／快速滑動轉動各面。打亂後計時開始，復原即停表 — 也可以跟著右邊的新手層先法一步步學。</p>
+</header>
+
+<div class="layout">
+<section class="panel stage" aria-label="魔術方塊舞台">
+<div id="scene" aria-label="3D 魔術方塊，拖曳旋轉視角"><div id="cube"></div></div>
+<div id="solved-banner" aria-live="polite"></div>
+<div class="status">
+<span>⏱️ 時間 <b id="clock">00:00.0</b></span>
+<span>步數 <b id="movecount">0</b></span>
+<span id="state-label">已復原</span>
+</div>
+<div class="btnrow">
+<button class="primary" id="btn-scramble">🔀 隨機打亂</button>
+<button id="btn-undo">↩️ 復原一步</button>
+<button id="btn-reset">🧹 重置</button>
+<button id="btn-view">🎥 重置視角</button>
+<button id="btn-demo">▶️ 示範自動還原</button>
+</div>
+<p class="hint">🖱️ 拖曳：旋轉視角　⚡ 快速滑動：上半部左右滑 = U／U′、下半部 = D′／D、上下滑 = R′／R<br>
+⌨️ 鍵盤 U D L R F B 轉面，Shift＋字母 = 逆時針（′），X Y Z 轉整顆</p>
+<div id="net" aria-label="方塊展開圖"></div>
+<p class="hint">展開圖（U 上・L 左・F 前・R 右・B 後・D 下）— 看不到的面在這裡</p>
+</section>
+
+<aside>
+<section class="panel" aria-label="轉動按鈕">
+<h2>🎛️ 轉動（Singmaster 記號）</h2>
+<div class="movegrid" id="movegrid"></div>
+<div class="legend">
+<span><i style="background:#f8fafc"></i>U 白</span>
+<span><i style="background:#facc15"></i>D 黃</span>
+<span><i style="background:#22c55e"></i>F 綠</span>
+<span><i style="background:#3b82f6"></i>B 藍</span>
+<span><i style="background:#ef4444"></i>R 紅</span>
+<span><i style="background:#f97316"></i>L 橘</span>
+</div>
+<p style="color:var(--muted);font-size:.87rem">字母 = 該面順時針 90°（面對該面看），′ = 逆時針，2 = 180°。例如 <b>R U R′ U′</b> 是最有名的「右手公式」。</p>
+</section>
+
+<section class="panel" style="margin-top:14px" aria-label="新手解法教學">
+<h2>🎓 新手層先法（Layer Method）</h2>
+<div id="steps"></div>
+<p style="color:var(--muted);font-size:.87rem">「套用公式」會直接把該串轉法作用在目前的方塊上（會計步數、可復原一步）。先打亂再逐段練習，或在已復原的方塊上套用公式看它如何循環。</p>
+</section>
+</aside>
+</div>
+
+<section class="panel about">
+<h2>⚙️ 模型與「示範自動還原」說明</h2>
+<p>方塊以 26 個小方塊（cubies）建模：每個 cubie 記錄三維座標與各方向貼紙顏色，轉動即把該層 cubie 的座標與貼紙方向一起繞軸旋轉 90°（整數運算，無浮點誤差）。因此 <code>R U R′ U′</code> 連做 6 次必然回到原狀 — 這也是測試驗證的核心性質。</p>
+<p>「示範自動還原」<b>不是</b>通用解法器：它只是把打亂與你之後的每一步記錄下來，再依相反順序倒轉回去，純粹示範「每一步都有逆操作」。真正的解法請用上面的層先法：底層十字 → 底層角塊 → 中層邊塊 → 頂層十字 → OLL 角塊方向 → PLL 位置交換。</p>
+</section>
+
+<footer>
+免責聲明：本頁為非營利教育／娛樂用途的互動模擬，與 Rubik's® 品牌及任何官方產品無關；公式為魔術方塊社群通用記法，教學內容為簡化整理，競速與正式學習請參考專業教材。成績僅在本頁顯示，不會上傳。
+</footer>
+</div>
+
+<script>
+"use strict";
+/* ================= 方塊核心模型 =================
+   座標：x 向右（R+）、y 向上（U+）、z 朝向觀者（F+），每軸 -1/0/1。
+   cubie = {id, p:[x,y,z], s:{'x,y,z': 顏色代碼}}，s 的鍵是貼紙朝向向量。
+   轉動 = 該層 cubie 的座標與貼紙朝向繞軸整數旋轉 ±90°。 */
+const COLORS={W:"#f8fafc",Y:"#facc15",G:"#22c55e",B:"#3b82f6",R:"#ef4444",O:"#f97316"};
+const FACE_DIR={U:[0,1,0],D:[0,-1,0],F:[0,0,1],B:[0,0,-1],R:[1,0,0],L:[-1,0,0]};
+const FACE_COLOR={U:"W",D:"Y",F:"G",B:"B",R:"R",L:"O"};
+/* sign：繞軸右手定則 +90° 為 +1；面轉動為「面對該面順時針」 */
+const MOVE_DEF={
+  U:{axis:1,layer:1,sign:-1}, D:{axis:1,layer:-1,sign:1},
+  R:{axis:0,layer:1,sign:-1}, L:{axis:0,layer:-1,sign:1},
+  F:{axis:2,layer:1,sign:-1}, B:{axis:2,layer:-1,sign:1},
+  x:{axis:0,layer:null,sign:-1},y:{axis:1,layer:null,sign:-1},z:{axis:2,layer:null,sign:-1}
+};
+function rotateVec(v,axis,sign){
+  const[x,y,z]=v;
+  if(axis===0)return[x,-sign*z,sign*y];
+  if(axis===1)return[sign*z,y,-sign*x];
+  return[-sign*y,sign*x,z];
+}
+const dirKey=v=>v.join(",");
+function createSolved(){
+  const cubies=[];let id=0;
+  for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++)for(let z=-1;z<=1;z++){
+    if(x===0&&y===0&&z===0)continue;
+    const s={};
+    if(y===1)s[dirKey(FACE_DIR.U)]=FACE_COLOR.U;
+    if(y===-1)s[dirKey(FACE_DIR.D)]=FACE_COLOR.D;
+    if(z===1)s[dirKey(FACE_DIR.F)]=FACE_COLOR.F;
+    if(z===-1)s[dirKey(FACE_DIR.B)]=FACE_COLOR.B;
+    if(x===1)s[dirKey(FACE_DIR.R)]=FACE_COLOR.R;
+    if(x===-1)s[dirKey(FACE_DIR.L)]=FACE_COLOR.L;
+    cubies.push({id:id++,p:[x,y,z],s});
+  }
+  return cubies;
+}
+function cloneState(state){
+  return state.map(c=>({id:c.id,p:c.p.slice(),s:Object.assign({},c.s)}));
+}
+/* 套用單一 token（如 "R"、"U'"、"F2"）到 state 的副本並回傳（純函式） */
+function applyMove(state,token){
+  const m=/^([UDLRFBxyz])(['2]?)$/.exec(String(token).trim());
+  if(!m)throw new Error("invalid move: "+token);
+  const def=MOVE_DEF[m[1]];
+  const times=m[2]==="2"?2:1;
+  const sign=m[2]==="'"?-def.sign:def.sign;
+  let cur=cloneState(state);
+  for(let t=0;t<times;t++){
+    for(const cubie of cur){
+      if(def.layer!==null&&cubie.p[def.axis]!==def.layer)continue;
+      cubie.p=rotateVec(cubie.p,def.axis,sign);
+      const ns={};
+      for(const k in cubie.s){
+        const dir=k.split(",").map(Number);
+        ns[dirKey(rotateVec(dir,def.axis,sign))]=cubie.s[k];
+      }
+      cubie.s=ns;
+    }
+  }
+  return cur;
+}
+function parseSequence(seq){
+  if(Array.isArray(seq))return seq.slice();
+  return String(seq||"").trim().split(/\s+/).filter(Boolean).map(tok=>{
+    if(!/^([UDLRFBxyz])(['2]?)$/.test(tok))throw new Error("invalid move: "+tok);
+    return tok;
+  });
+}
+function applySequence(state,seq){
+  let cur=state;
+  for(const tok of parseSequence(seq))cur=applyMove(cur,tok);
+  return cur;
+}
+function invertToken(tok){
+  const m=/^([UDLRFBxyz])(['2]?)$/.exec(tok);
+  if(!m)throw new Error("invalid move: "+tok);
+  return m[1]+(m[2]==="2"?"2":m[2]==="'"?"":"'");
+}
+function invertSequence(seq){
+  return parseSequence(seq).reverse().map(invertToken);
+}
+/* 各面 3x3（列優先）。up/right 定義該面在展開圖中的方向 */
+const FACE_FRAME={
+  U:{up:[0,0,-1],right:[1,0,0]},
+  D:{up:[0,0,1],right:[1,0,0]},
+  F:{up:[0,1,0],right:[1,0,0]},
+  B:{up:[0,1,0],right:[-1,0,0]},
+  R:{up:[0,1,0],right:[0,0,-1]},
+  L:{up:[0,1,0],right:[0,0,1]}
+};
+function stickerAt(state,pos,dir){
+  const cubie=state.find(c=>c.p[0]===pos[0]&&c.p[1]===pos[1]&&c.p[2]===pos[2]);
+  return cubie?cubie.s[dirKey(dir)]:undefined;
+}
+function faceGrid(state,face){
+  const dir=FACE_DIR[face],{up,right}=FACE_FRAME[face],out=[];
+  for(let r=0;r<3;r++)for(let c=0;c<3;c++){
+    const pos=[0,1,2].map(i=>dir[i]+up[i]*(1-r)+right[i]*(c-1));
+    out.push(stickerAt(state,pos,dir));
+  }
+  return out;
+}
+function isSolved(state){
+  return["U","D","F","B","R","L"].every(face=>{
+    const g=faceGrid(state,face);
+    return g.every(v=>v!==undefined&&v===g[0]);
+  });
+}
+function stateSignature(state){
+  return["U","R","F","D","L","B"].map(f=>faceGrid(state,f).join("")).join("|");
+}
+function mulberry32(seed){let a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function randomScramble(n,rng){
+  const r=rng||Math.random,faces=["U","D","L","R","F","B"],suffix=["","'","2"];
+  const out=[];let lastFace="";
+  while(out.length<(n||20)){
+    const f=faces[Math.floor(r()*6)];
+    if(f===lastFace)continue;
+    lastFace=f;
+    out.push(f+suffix[Math.floor(r()*3)]);
+  }
+  return out;
+}
+
+/* 新手層先法：步驟與常用公式 */
+const STEPS=[
+{title:"1️⃣ 底層十字（以白面為底）",desc:"先把白色中心朝下，逐一將四個白色邊塊對齊側面中心顏色。沒有固定公式，靠直覺把邊塊「送」到位即可；先在頂層組好再轉下來最容易。",algs:[
+  {name:"右手公式（練手感）",seq:"R U R' U'"}]},
+{title:"2️⃣ 底層角塊",desc:"把白角塊放到正確角落上方，白色朝側面，用右手公式重複 1–5 次，直到白色朝下且側面顏色對齊。",algs:[
+  {name:"右手公式",seq:"R U R' U'"},
+  {name:"左手公式",seq:"L' U' L U"}]},
+{title:"3️⃣ 中層邊塊",desc:"在頂層找到不含黃色的邊塊，對齊側面中心後依方向插入中層。右插用第一式，左插用第二式。",algs:[
+  {name:"右插邊塊",seq:"U R U' R' U' F' U F"},
+  {name:"左插邊塊",seq:"U' L' U L U F U' F'"}]},
+{title:"4️⃣ 頂層十字",desc:"只看黃色邊塊朝向：點 → L 形 → 一字 → 十字。L 形放左上、一字橫放，套公式即可進階。",algs:[
+  {name:"頂層十字公式",seq:"F R U R' U' F'"}]},
+{title:"5️⃣ OLL：頂層角塊方向",desc:"十字完成後，用 Sune 把四個黃角全部翻朝上（可能需要 1–3 次，每次先把已朝上的角放左後方）。",algs:[
+  {name:"Sune（小魚公式）",seq:"R U R' U R U2 R'"},
+  {name:"Anti-Sune",seq:"R U2 R' U' R U' R'"}]},
+{title:"6️⃣ PLL：頂層位置交換",desc:"最後交換頂層角塊與邊塊位置。T-Perm 交換一對角＋一對邊；U-Perm 循環三個邊塊（做兩次換方向）。",algs:[
+  {name:"T-Perm",seq:"R U R' U' R' F R2 U' R' U' R U R' F'"},
+  {name:"U-Perm",seq:"R U' R U R U R U' R' U' R2"}]}
+];
+const ALGORITHMS=STEPS.flatMap(s=>s.algs);
+
+/* ================= 遊戲狀態 ================= */
+const cube={state:createSolved(),history:[],scrambleSeq:[],moveCount:0,
+  startedAt:null,solvedAt:null,scrambled:false};
+function cubeReset(){
+  cube.state=createSolved();cube.history=[];cube.scrambleSeq=[];
+  cube.moveCount=0;cube.startedAt=null;cube.solvedAt=null;cube.scrambled=false;
+  return cube;
+}
+function cubeApply(seq,opts){
+  opts=opts||{};
+  const tokens=parseSequence(seq);
+  for(const tok of tokens){
+    cube.state=applyMove(cube.state,tok);
+    if(opts.record!==false){cube.history.push(tok);cube.moveCount++;}
+  }
+  if(cube.scrambled&&cube.startedAt===null&&tokens.length)cube.startedAt=Date.now();
+  if(isSolved(cube.state)&&cube.scrambled&&cube.solvedAt===null)cube.solvedAt=Date.now();
+  return cube.state;
+}
+function cubeScramble(n,rng){
+  cubeReset();
+  const seq=randomScramble(n||20,rng);
+  cube.scrambleSeq=seq.slice();
+  cube.scrambled=true;
+  cubeApply(seq);
+  cube.startedAt=null;cube.solvedAt=null; /* 打亂本身不計時，第一步才開始 */
+  return seq;
+}
+function cubeUndo(){
+  const tok=cube.history.pop();
+  if(!tok)return null;
+  cube.state=applyMove(cube.state,invertToken(tok));
+  cube.moveCount=Math.max(0,cube.moveCount-1);
+  if(!isSolved(cube.state))cube.solvedAt=null;
+  return tok;
+}
+/* 示範自動還原：倒轉全部已記錄步驟（含打亂），非通用解法器 */
+function demoSolveSteps(){return invertSequence(cube.history);}
+function cubeDemoSolve(){
+  const steps=demoSolveSteps();
+  for(const tok of steps)cube.state=applyMove(cube.state,tok);
+  cube.history=[];cube.moveCount=0;cube.scrambled=false;
+  cube.startedAt=null;cube.solvedAt=null;
+  return steps;
+}
+
+window.__app={COLORS,FACE_DIR,FACE_COLOR,MOVE_DEF,STEPS,ALGORITHMS,cube,
+  rotateVec,createSolved,cloneState,applyMove,parseSequence,applySequence,
+  invertToken,invertSequence,faceGrid,stickerAt,isSolved,stateSignature,
+  mulberry32,randomScramble,cubeReset,cubeApply,cubeScramble,cubeUndo,
+  demoSolveSteps,cubeDemoSolve};
+
+/* ================= UI 層（CSS 3D 渲染） ================= */
+const $=id=>document.getElementById(id);
+const DIR_CSS={
+  "0,0,1":"translateZ(calc(var(--cubie)/2))",
+  "0,0,-1":"rotateY(180deg) translateZ(calc(var(--cubie)/2))",
+  "1,0,0":"rotateY(90deg) translateZ(calc(var(--cubie)/2))",
+  "-1,0,0":"rotateY(-90deg) translateZ(calc(var(--cubie)/2))",
+  "0,1,0":"rotateX(90deg) translateZ(calc(var(--cubie)/2))",
+  "0,-1,0":"rotateX(-90deg) translateZ(calc(var(--cubie)/2))"
+};
+const cubieEls=new Map();
+let viewX=-24,viewY=-32;
+function buildCubeEls(){
+  const wrap=$("cube");wrap.innerHTML="";cubieEls.clear();
+  for(const cubie of cube.state){
+    const el=document.createElement("div");el.className="cubie";
+    wrap.appendChild(el);cubieEls.set(cubie.id,el);
+  }
+}
+function renderCube(){
+  $("cube").style.transform=`rotateX(${viewX}deg) rotateY(${viewY}deg)`;
+  const size=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--cubie"))||54;
+  const step=size+3;
+  for(const cubie of cube.state){
+    const el=cubieEls.get(cubie.id);if(!el)continue;
+    const[x,y,z]=cubie.p;
+    el.style.transform=`translate3d(${x*step}px,${-y*step}px,${z*step}px)`;
+    el.innerHTML="";
+    for(const k in cubie.s){
+      const f=document.createElement("div");f.className="face";
+      f.style.background=COLORS[cubie.s[k]];
+      f.style.transform=DIR_CSS[k];
+      el.appendChild(f);
+    }
+  }
+  renderNet();renderStatus();
+}
+function renderNet(){
+  const net=$("net");net.innerHTML="";
+  const layout=[[null,"U",null,null],["L","F","R","B"],[null,"D",null,null]];
+  for(const row of layout)for(const face of row){
+    const cell=document.createElement("div");
+    if(face){
+      const g=document.createElement("div");g.className="netface";
+      for(const col of faceGrid(cube.state,face)){
+        const s=document.createElement("span");s.style.background=COLORS[col];g.appendChild(s);
+      }
+      const label=document.createElement("div");label.className="netlabel";label.textContent=face;
+      cell.appendChild(g);cell.appendChild(label);
+    }
+    net.appendChild(cell);
+  }
+}
+let clockTimer=null;
+function fmtClock(ms){
+  const s=ms/1000,m=Math.floor(s/60);
+  return String(m).padStart(2,"0")+":"+String(Math.floor(s%60)).padStart(2,"0")+"."+Math.floor((s%1)*10);
+}
+function renderStatus(){
+  $("movecount").textContent=cube.moveCount;
+  const solved=isSolved(cube.state);
+  $("state-label").textContent=solved?"已復原 🎉":(cube.scrambled?"挑戰中…":"未復原");
+  $("solved-banner").textContent=
+    solved&&cube.solvedAt&&cube.startedAt
+      ?`🎉 復原成功！用時 ${fmtClock(cube.solvedAt-cube.startedAt)}，共 ${cube.moveCount} 步`
+      :"";
+  if(cube.startedAt&&!cube.solvedAt){
+    if(!clockTimer)clockTimer=setInterval(()=>{
+      $("clock").textContent=fmtClock(Date.now()-cube.startedAt);
+    },100);
+  }else{
+    if(clockTimer){clearInterval(clockTimer);clockTimer=null;}
+    $("clock").textContent=cube.startedAt&&cube.solvedAt?fmtClock(cube.solvedAt-cube.startedAt):"00:00.0";
+  }
+}
+function doMove(seq){cubeApply(seq);renderCube();}
+let demoTimer=null;
+function stopDemo(){if(demoTimer){clearInterval(demoTimer);demoTimer=null;}}
+function demoSolveUI(){
+  stopDemo();
+  const steps=demoSolveSteps();
+  if(!steps.length){$("solved-banner").textContent="目前沒有可倒轉的步驟（先打亂或轉幾步）。";return;}
+  $("solved-banner").textContent="▶️ 示範中：依相反順序倒轉已記錄的步驟（非通用解法）…";
+  let i=0;
+  demoTimer=setInterval(()=>{
+    if(i>=steps.length){
+      stopDemo();cube.history=[];cube.moveCount=0;cube.scrambled=false;
+      cube.startedAt=null;cube.solvedAt=null;renderCube();
+      $("solved-banner").textContent="✅ 示範完成：每一步都有逆操作，倒著走就回到原點。";
+      return;
+    }
+    cube.state=applyMove(cube.state,steps[i++]);
+    cube.moveCount=Math.max(0,cube.moveCount-1);
+    renderCube();
+  },220);
+}
+
+function init(){
+  buildCubeEls();renderCube();
+  /* 轉動按鈕：每面 正 / ′ / 2 */
+  const grid=$("movegrid");
+  for(const suffix of["","'","2"])for(const face of["U","D","L","R","F","B"]){
+    const b=document.createElement("button");
+    b.textContent=face+suffix;
+    if(suffix==="'")b.className="prime";if(suffix==="2")b.className="dbl";
+    b.setAttribute("aria-label","轉動 "+face+suffix);
+    b.addEventListener("click",()=>{stopDemo();doMove(face+suffix);});
+    grid.appendChild(b);
+  }
+  /* 教學步驟與公式 */
+  const stepsEl=$("steps");
+  for(const step of STEPS){
+    const div=document.createElement("div");div.className="step";
+    const h=document.createElement("h3");h.textContent=step.title;div.appendChild(h);
+    const p=document.createElement("p");p.textContent=step.desc;div.appendChild(p);
+    for(const alg of step.algs){
+      const row=document.createElement("div");row.className="alg";
+      const name=document.createElement("span");name.textContent=alg.name;
+      const code=document.createElement("code");code.textContent=alg.seq;
+      const btn=document.createElement("button");btn.textContent="套用公式";
+      btn.addEventListener("click",()=>{stopDemo();doMove(alg.seq);});
+      row.appendChild(name);row.appendChild(code);row.appendChild(btn);
+      div.appendChild(row);
+    }
+    stepsEl.appendChild(div);
+  }
+  $("btn-scramble").addEventListener("click",()=>{stopDemo();cubeScramble(20);renderCube();});
+  $("btn-undo").addEventListener("click",()=>{stopDemo();cubeUndo();renderCube();});
+  $("btn-reset").addEventListener("click",()=>{stopDemo();cubeReset();renderCube();});
+  $("btn-view").addEventListener("click",()=>{viewX=-24;viewY=-32;renderCube();});
+  $("btn-demo").addEventListener("click",demoSolveUI);
+  /* 鍵盤 */
+  document.addEventListener("keydown",e=>{
+    if(e.metaKey||e.ctrlKey||e.altKey)return;
+    const k=e.key.toLowerCase();
+    if("udlrfb".includes(k)&&k.length===1){
+      stopDemo();doMove(k.toUpperCase()+(e.shiftKey?"'":""));
+    }else if("xyz".includes(k)&&k.length===1){
+      stopDemo();doMove(k+(e.shiftKey?"'":""));
+    }
+  });
+  /* 拖曳旋轉視角 + 快速滑動轉面 */
+  const scene=$("scene");
+  let drag=null;
+  scene.addEventListener("pointerdown",e=>{
+    drag={x:e.clientX,y:e.clientY,t:Date.now(),vx:viewX,vy:viewY,moved:false};
+    scene.setPointerCapture&&scene.setPointerCapture(e.pointerId);
+  });
+  scene.addEventListener("pointermove",e=>{
+    if(!drag)return;
+    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+    if(Math.abs(dx)+Math.abs(dy)>6)drag.moved=true;
+    if(drag.moved){
+      viewY=drag.vy+dx*0.45;
+      viewX=Math.max(-85,Math.min(85,drag.vx-dy*0.45));
+      $("cube").style.transform=`rotateX(${viewX}deg) rotateY(${viewY}deg)`;
+    }
+  });
+  scene.addEventListener("pointerup",e=>{
+    if(!drag)return;
+    const dx=e.clientX-drag.x,dy=e.clientY-drag.y,dt=Date.now()-drag.t;
+    const rect=scene.getBoundingClientRect();
+    const upper=(drag.y-rect.top)<rect.height/2;
+    drag=null;
+    /* 快速滑動（<280ms 且位移 >60px）視為轉面手勢，並還原視角 */
+    if(dt<280&&(Math.abs(dx)>60||Math.abs(dy)>60)){
+      stopDemo();
+      if(Math.abs(dx)>=Math.abs(dy))doMove(upper?(dx>0?"U'":"U"):(dx>0?"D":"D'"));
+      else doMove(dy>0?"R":"R'");
+    }
+  });
+  scene.addEventListener("pointercancel",()=>{drag=null;});
+}
+init();
+</script>
+</body>
+</html>
